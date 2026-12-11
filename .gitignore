@@ -1,3 +1,13 @@
-node_modules/
-dist/
+# Fichiers sensibles
 .env
+backend/.env
+
+# Fichiers temporaires Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Documents importés
+backend/uploads/
+
+node_modules/

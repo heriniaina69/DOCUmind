@@ -6,12 +6,29 @@ const fastify = require('fastify')({
     logger: true
 });
 
+// Importer les plugins
+const multipart = require('@fastify/multipart');
+const cors = require('@fastify/cors');
+
 // Importer la connexion MongoDB
 const connectDatabase = require('./config/database');
 
 // Importer les routes
 const categoryRoutes = require('./routes/categoryRoutes');
 const authRoutes = require('./routes/authRoutes');
+const documentRoutes = require('./routes/documentRoutes');
+
+// Configurer CORS
+fastify.register(cors, {
+    origin: 'http://localhost:5173'
+});
+
+// Configurer Multipart
+fastify.register(multipart, {
+    limits: {
+        fileSize: 10 * 1024 * 1024
+    }
+});
 
 // Route principale
 fastify.get('/', async (request, reply) => {
@@ -31,6 +48,7 @@ fastify.get('/api/health', async (request, reply) => {
 // Enregistrer les routes
 fastify.register(categoryRoutes);
 fastify.register(authRoutes);
+fastify.register(documentRoutes);
 
 // Démarrer le serveur
 const start = async () => {

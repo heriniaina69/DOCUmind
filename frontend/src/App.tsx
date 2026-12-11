@@ -24,7 +24,7 @@ import {
   Upload,
 } from "lucide-react";
 
-const ACCEPTED_EXTENSIONS = ["pdf", "docx", "xlsx", "jpg", "jpeg", "png"];
+const ACCEPTED_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"];
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
 type UploadItem = {
@@ -32,12 +32,25 @@ type UploadItem = {
   name: string;
   size: number;
   progress: number;
+  originalFile: File;
+};
+type DocumentItem = {
+  _id: string;
+  fichier: string;
+  texte: string;
+  categorie: string;
+  probabilites: {
+    facture: number;
+    recu: number;
+    document_administratif: number;
+  };
+  dateImportation: string;
+};
+type SelectedDocument = {
+  id: string;
+  name: string;
 };
 
-const initialFiles: UploadItem[] = [
-  { id: "sample-report", name: "Rapport_projet.pdf", size: 2.5 * 1024 * 1024, progress: 100 },
-  { id: "sample-image", name: "Capture_ecran.png", size: 1.2 * 1024 * 1024, progress: 60 },
-];
 
 const navigation = [
   { label: "Tableau de bord", icon: LayoutDashboard },
@@ -87,11 +100,18 @@ function getFileStyle(filename: string) {
 
 function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState<UploadItem[]>(initialFiles);
+  const [files, setFiles] = useState<UploadItem[]>([]);
   const [search, setSearch] = useState("");
   const [isDragging, setIsDragging] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [notice, setNotice] = useState("");
+  const [isImporting, setIsImporting] = useState(false);
+  const [activePage, setActivePage] = useState("Importer un document");
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
+  const [isLoadingDocuments, setIsLoadingDocuments] = useState(false);
+  const [documentsError, setDocumentsError] = useState("");
+  const [selectedDocument, setSelectedDocument] = useState<SelectedDocument | null>(null);
+  const [selectedOcrDocument, setSelectedOcrDocument] =useState<DocumentItem | null>(null);
 
   const visibleFiles = useMemo(
     () =>
@@ -123,6 +143,7 @@ function App() {
         name: file.name,
         size: file.size,
         progress: 100,
+        originalFile: file,
       });
     });
 
@@ -150,10 +171,68 @@ function App() {
     addFiles(Array.from(event.dataTransfer.files));
   }
 
-  function handleImport() {
-    setNotice(
-      "L’interface est prête, mais l’envoi nécessite encore une API d’import.",
-    );
+  async function handleImport() {
+    if (files.length === 0) return;
+  
+    setIsImporting(true);
+    setNotice("Importation et analyse en cours...");
+  
+    const resultats: string[] = [];
+  
+    try {
+      for (const item of files) {
+        const formData = new FormData();
+        formData.append("file", item.originalFile);
+  
+        const response = await fetch(
+          "http://localhost:3000/api/documents/upload",
+          {
+            method: "POST",
+            body: formData,
+          }
+        );
+  
+        const data = await response.json();
+  
+        if (!response.ok) {
+          throw new Error(data.erreur || data.message || "Erreur inconnue");
+        }
+  
+        resultats.push(
+          `${item.name} : catégorie prédite = ${data.categorie}`
+        );
+      }
+  
+      setNotice(resultats.join(" | "));
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Erreur inconnue";
+  
+      setNotice(`Erreur lors de l'importation : ${message}`);
+    } finally {
+      setIsImporting(false);
+    }
+  }
+  async function loadDocuments() {
+    setIsLoadingDocuments(true);
+    setDocumentsError("");
+  
+    try {
+      const response = await fetch("http://localhost:3000/api/documents");
+      const data = await response.json();
+  
+      if (!response.ok) {
+        throw new Error(data.message || "Impossible de récupérer les documents");
+      }
+  
+      setDocuments(data.documents);
+    } catch (error) {
+      setDocumentsError(
+        error instanceof Error ? error.message : "Erreur inconnue"
+      );
+    } finally {
+      setIsLoadingDocuments(false);
+    }
   }
 
   return (
@@ -171,27 +250,36 @@ function App() {
           </div>
 
           <nav aria-label="Navigation principale" className="mt-12 space-y-2">
-            {navigation.map(({ label, icon: Icon, active }) => (
-              <button
-                key={label}
-                type="button"
-                aria-current={active ? "page" : undefined}
-                className={`flex h-[42px] w-full items-center justify-center gap-4 rounded-lg px-0 text-left text-[13px] transition group-hover:justify-start group-hover:px-4 group-focus-within:justify-start group-focus-within:px-4 ${
-                  active
-                    ? "bg-white font-semibold text-[#12204a] shadow-md shadow-blue-950/20"
-                    : "text-slate-100 hover:bg-white/10"
+          {navigation.map(({ label, icon: Icon }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => {
+                setActivePage(label);
+
+                if (label === "Mes documents") {
+                  loadDocuments();
+                }
+              }}
+              aria-current={activePage === label ? "page" : undefined}
+              className={`flex h-[42px] w-full items-center justify-center gap-4 rounded-lg px-0 text-left text-[13px] transition group-hover:justify-start group-hover:px-4 group-focus-within:justify-start group-focus-within:px-4 ${
+                activePage === label
+                  ? "bg-white font-semibold text-[#12204a] shadow-md shadow-blue-950/20"
+                  : "text-slate-100 hover:bg-white/10"
+              }`}
+            >
+              <Icon
+                size={21}
+                strokeWidth={activePage === label ? 2.1 : 1.8}
+                className={`shrink-0 ${
+                  activePage === label ? "text-[#2854f5]" : ""
                 }`}
-              >
-                <Icon
-                  size={21}
-                  strokeWidth={active ? 2.1 : 1.8}
-                  className={`shrink-0 ${active ? "text-[#2854f5]" : ""}`}
-                />
-                <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[150px] group-hover:opacity-100 group-focus-within:max-w-[150px] group-focus-within:opacity-100">
-                  {label}
-                </span>
-              </button>
-            ))}
+              />
+              <span className="max-w-0 overflow-hidden whitespace-nowrap opacity-0 transition-all duration-200 group-hover:max-w-[150px] group-hover:opacity-100 group-focus-within:max-w-[150px] group-focus-within:opacity-100">
+                {label}
+              </span>
+            </button>
+          ))}
           </nav>
 
           <div className="mt-auto border-t border-blue-200/20 pt-4">
@@ -279,9 +367,222 @@ function App() {
               </button>
             </div>
           </header>
+          
+{selectedDocument && (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+    <div className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
 
-          <section
-            aria-label="Importer des fichiers"
+      <div className="flex items-center justify-between border-b px-5 py-4">
+        <div className="min-w-0">
+          <h2 className="truncate font-semibold text-gray-900">
+            {selectedDocument.name}
+          </h2>
+          <p className="text-sm text-gray-500">
+            Aperçu du document PDF
+          </p>
+        </div>
+
+        <button
+          onClick={() => setSelectedDocument(null)}
+          className="rounded-lg px-3 py-2 text-gray-600 hover:bg-gray-100"
+        >
+          Fermer ✕
+        </button>
+      </div>
+
+      <iframe
+        src={`http://localhost:3000/api/documents/${selectedDocument.id}/pdf`}
+        title={selectedDocument.name}
+        className="h-full w-full flex-1"
+      />
+    </div>
+  </div>
+)}
+
+{selectedOcrDocument && (
+  <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4">
+    <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-[#151f3c]">
+
+      <div className="flex items-center justify-between border-b border-slate-200 px-6 py-5 dark:border-slate-700">
+        <div className="min-w-0">
+          <h2 className="truncate text-lg font-bold text-slate-800 dark:text-white">
+            Texte OCR extrait
+          </h2>
+          <p className="mt-1 truncate text-sm text-slate-500">
+            {selectedOcrDocument.fichier}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setSelectedOcrDocument(null)}
+          className="ml-4 rounded-lg bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-white"
+        >
+          Fermer ✕
+        </button>
+      </div>
+
+      <div className="overflow-y-auto p-6">
+        <pre className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-5 text-sm leading-7 text-slate-700 dark:bg-[#111a33] dark:text-slate-200">
+          {selectedOcrDocument.texte || "Aucun texte extrait."}
+        </pre>
+      </div>
+
+    </div>
+  </div>
+)}
+
+
+          {activePage === "Mes documents" && (
+            <section className="mt-7 rounded-[20px] bg-white p-5 shadow-panel dark:bg-[#151f3c] sm:p-7">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-bold">Mes documents</h2>
+                  <p className="mt-1 text-sm text-[#7181ad] dark:text-slate-300">
+                    Retrouvez tous vos documents importés et analysés.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={loadDocuments}
+                  disabled={isLoadingDocuments}
+                  className="rounded-full bg-[#2854f5] px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  {isLoadingDocuments ? "Chargement..." : "Actualiser"}
+                </button>
+              </div>
+
+              {documentsError && (
+                <p className="mt-5 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                  {documentsError}
+                </p>
+              )}
+
+              {isLoadingDocuments && (
+                <p className="mt-6 text-center text-sm">Chargement des documents...</p>
+              )}
+
+              {!isLoadingDocuments && !documentsError && documents.length === 0 && (
+                <p className="mt-8 rounded-lg border border-dashed p-8 text-center text-sm text-[#7181ad]">
+                  Aucun document importé pour le moment.
+                </p>
+              )}
+
+              
+{!isLoadingDocuments && documents.length > 0 && (
+  <div className="mt-6 space-y-6">
+
+    {/* Cartes des catégories */}
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {[
+        { key: "facture", label: "Factures", icon: "", color: "border-blue-200 bg-blue-50 dark:bg-blue-950/30" },
+        { key: "recu", label: "Reçus", icon: "", color: "border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30" },
+        { key: "document_administratif", label: "Documents administratifs", icon: "", color: "border-purple-200 bg-purple-50 dark:bg-purple-950/30" },
+      ].map((cat) => (
+        <div key={cat.key} className={`rounded-xl border p-4 ${cat.color}`}>
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm font-semibold text-slate-700 dark:text-white">{cat.label}</p>
+              <p className="mt-2 text-2xl font-bold">
+                {documents.filter((doc) => doc.categorie === cat.key).length}
+              </p>
+              <p className="text-xs text-slate-500">Document(s)</p>
+            </div>
+            <span className="text-3xl">{cat.icon}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+
+    {/* Tableaux de documents */}
+    {[
+      { key: "facture", label: "Factures", icon: "" },
+      { key: "recu", label: "Reçus", icon: "" },
+      { key: "document_administratif", label: "Documents administratifs", icon: "" },
+    ].map((cat) => {
+      const liste = documents.filter((doc) => doc.categorie === cat.key);
+
+      return (
+        <section key={cat.key} className="overflow-hidden rounded-xl border border-[#dce4ff] bg-white dark:border-slate-700 dark:bg-[#111a33]">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-700">
+            <h3 className="font-bold text-slate-800 dark:text-white">
+              {cat.icon} {cat.label}
+            </h3>
+            <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-700">
+              {liste.length}
+            </span>
+          </div>
+
+          {liste.length === 0 ? (
+            <p className="px-5 py-5 text-sm text-slate-400">
+              Aucun document dans cette catégorie.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500 dark:bg-[#172342]">
+                  <tr>
+                    <th className="px-5 py-3">Nom du fichier</th>
+                    <th className="px-5 py-3">Date</th>
+                    <th className="px-5 py-3">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-700">
+                  {liste.map((doc) => (
+                    <tr key={doc._id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-2">
+                          <FileText size={21} className="shrink-0 text-[#2854f5]" />
+                          <span className="max-w-[220px] truncate font-medium">
+                            {doc.fichier}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-4 text-slate-500">
+                        {new Date(doc.dateImportation).toLocaleDateString("fr-FR")}
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex flex-wrap gap-2">
+                        <button
+  type="button"
+  onClick={() => setSelectedOcrDocument(doc)}
+  className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300"
+>
+  Voir OCR
+</button>
+
+                          {doc.fichier.toLowerCase().endsWith(".pdf") && (
+                            <button
+                              onClick={() => setSelectedDocument({
+                                id: doc._id,
+                                name: doc.fichier,
+                              })}
+                              className="rounded-lg bg-[#2854f5] px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                            >
+                              Voir PDF
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      );
+    })}
+  </div>
+)}
+</section>
+)}
+
+         
+         {activePage === "Importer un document" && (
+  <section
+    aria-label="Importer des fichiers"
             className="mt-7 rounded-[20px] bg-white p-4 shadow-panel dark:bg-[#151f3c] sm:mt-8 sm:p-6 lg:p-7"
           >
             <div
@@ -465,6 +766,7 @@ function App() {
               </p>
             )}
           </section>
+         )}
         </main>
       </div>
     </div>
